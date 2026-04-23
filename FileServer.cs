@@ -4,7 +4,6 @@ using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Linq;
-using System.Collections.Generic;
 
 namespace ffs
 {
@@ -81,6 +80,24 @@ namespace ffs
             OnLog?.Invoke($"[{DateTime.Now:HH:mm:ss}] {message}");
         }
 
+        private string GetCurrentPath(HttpListenerRequest request)
+        {
+            var pathParam = request.QueryString["path"];
+            if (string.IsNullOrEmpty(pathParam))
+                return string.Empty;
+            
+            // 防止路径遍历攻击，清理路径
+            pathParam = pathParam.Replace("..", "").Replace("\\", "/");
+            return pathParam.TrimStart('/');
+        }
+
+        private string GetFullPath(string currentPath)
+        {
+            if (string.IsNullOrEmpty(currentPath))
+                return _baseDirectory;
+            return Path.Combine(_baseDirectory, currentPath);
+        }
+
         private async Task HandleRequestAsync(HttpListenerContext context)
         {
             var request = context.Request;
@@ -88,13 +105,13 @@ namespace ffs
 
             try
             {
-                Log($"{request.HttpMethod} {request.Url?.AbsolutePath}");
+                Log($"{request.HttpMethod} {request.Url?.AbsolutePath}{(request.QueryString.Count > 0 ? "?" + request.QueryString : "")}");
 
                 if (request.HttpMethod == "GET")
                 {
                     if (request.Url?.AbsolutePath == "/")
                     {
-                        await ServeFileListAsync(response);
+                        await ServeFileListAsync(request, response);
                     }
                     else if (request.Url?.AbsolutePath == "/download")
                     {
@@ -135,7 +152,7 @@ namespace ffs
             }
         }
 
-        private async Task ServeFileListAsync(HttpListenerResponse response)
+        private async Task ServeFileListAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
             string template = "<html><body>Template not found. Please ensure Web/index.html exists.</body></html>";
             if (File.Exists(_templatePath))
@@ -143,9 +160,46 @@ namespace ffs
                 template = await File.ReadAllTextAsync(_templatePath);
             }
 
-            var files = Directory.GetFiles(_baseDirectory);
+            var currentPath = GetCurrentPath(request);
+            var fullPath = GetFullPath(currentPath);
+
+            if (!Directory.Exists(fullPath))
+            {
+                Directory.CreateDirectory(fullPath);
+            }
+
+            // 获取面包屑导航
+            var breadcrumbNav = BuildBreadcrumbNav(currentPath);
+
+            // 获取文件夹
+            var directories = Directory.GetDirectories(fullPath);
+            var files = Directory.GetFiles(fullPath);
+            
             var fileListHtml = new StringBuilder();
 
+            // 添加文件夹
+            foreach (var dir in directories)
+            {
+                var dirName = Path.GetFileName(dir);
+                var dirInfo = new DirectoryInfo(dir);
+                fileListHtml.Append($@"
+                    <div class='file-item d-flex align-items-center justify-content-between p-3' data-name='{dirName}' data-type='folder'>
+                        <div class='d-flex align-items-center overflow-hidden flex-grow-1'>
+                            <div class='file-icon' style='background:#fef3c7;color:#d97706;'><i class='fas fa-folder'></i></div>
+                            <div class='ms-3 text-truncate'>
+                                <div class='fw-bold text-dark text-truncate cursor-pointer' onclick=""navigateToFolder('{dirName}')"">{dirName}</div>
+                                <div class='text-muted small'>{dirInfo.LastWriteTime:yyyy-MM-dd HH:mm}</div>
+                            </div>
+                        </div>
+                        <div class='ms-3 d-flex gap-2 flex-shrink-0'>
+                            <button onclick=""navigateToFolder('{dirName}')"" class='btn btn-outline-primary btn-sm rounded-pill px-3'>
+                                <i class='fas fa-folder-open me-1'></i>打开
+                            </button>
+                        </div>
+                    </div>");
+            }
+
+            // 添加文件
             foreach (var file in files)
             {
                 var fileName = Path.GetFileName(file);
@@ -156,7 +210,7 @@ namespace ffs
                 var encodedFileName = WebUtility.UrlEncode(fileName);
 
                 fileListHtml.Append($@"
-                    <div class='file-item d-flex align-items-center justify-content-between p-3' data-name='{fileName}'>
+                    <div class='file-item d-flex align-items-center justify-content-between p-3' data-name='{fileName}' data-type='file'>
                         <div class='d-flex align-items-center overflow-hidden flex-grow-1'>
                             <div class='file-icon'><i class='{icon}'></i></div>
                             <div class='ms-3 text-truncate'>
@@ -165,24 +219,25 @@ namespace ffs
                             </div>
                         </div>
                         <div class='ms-3 d-flex gap-2 flex-shrink-0'>
-                            <button onclick=""deleteFile('{encodedFileName}')"" class='btn btn-outline-danger btn-sm rounded-pill px-3'>
+                            <button onclick=""deleteFile('{encodedFileName}')"" class='btn btn-outline-danger btn-sm rounded-pill px-3 delete-btn'>
                                 <i class='fas fa-trash me-1'></i>删除
                             </button>
-                            <a href='/download?name={encodedFileName}' class='btn btn-light btn-sm rounded-pill px-3'>
+                            <a href='/download?name={encodedFileName}&path={WebUtility.UrlEncode(currentPath)}' class='btn btn-light btn-sm rounded-pill px-3'>
                                 <i class='fas fa-download me-1'></i>下载
                             </a>
                         </div>
                     </div>");
             }
 
-            if (files.Length == 0)
+            if (directories.Length == 0 && files.Length == 0)
             {
-                fileListHtml.Append("<div class='text-center py-5 text-muted'><i class='fas fa-folder-open fa-3x mb-3 opacity-20'></i><p>暂无文件内容</p></div>");
+                fileListHtml.Append("<div class='text-center py-5 text-muted'><i class='fas fa-folder-open fa-3x mb-3 opacity-20'></i><p>当前目录为空</p></div>");
             }
 
             string finalHtml = template
                 .Replace("<!-- {{FILE_LIST_CONTENT}} -->", fileListHtml.ToString())
-                .Replace("{{STORAGE_PATH}}", _baseDirectory);
+                .Replace("{{BREADCRUMB_NAV}}", breadcrumbNav)
+                .Replace("{{CURRENT_PATH}}", currentPath);
 
             byte[] buffer = Encoding.UTF8.GetBytes(finalHtml);
             response.ContentType = "text/html; charset=utf-8";
@@ -191,9 +246,33 @@ namespace ffs
             response.Close();
         }
 
+        private string BuildBreadcrumbNav(string currentPath)
+        {
+            if (string.IsNullOrEmpty(currentPath))
+            {
+                return "<span class='text-muted'>根目录</span>";
+            }
+
+            var sb = new StringBuilder();
+            sb.Append($"<a href='/?path='><i class='fas fa-home me-1'></i>根目录</a>");
+            
+            var parts = currentPath.Split('/');
+            var accumulatedPath = "";
+            foreach (var part in parts)
+            {
+                accumulatedPath = string.IsNullOrEmpty(accumulatedPath) ? part : accumulatedPath + "/" + part;
+                sb.Append($" <i class='fas fa-chevron-right text-muted mx-1'></i> ");
+                sb.Append($"<a href='/?path={WebUtility.UrlEncode(accumulatedPath)}'>{part}</a>");
+            }
+            
+            return sb.ToString();
+        }
+
         private async Task ServeDownloadAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
             var fileName = request.QueryString["name"];
+            var currentPath = GetCurrentPath(request);
+            
             if (string.IsNullOrEmpty(fileName))
             {
                 response.StatusCode = (int)HttpStatusCode.BadRequest;
@@ -201,8 +280,8 @@ namespace ffs
                 return;
             }
 
-            var filePath = Path.Combine(_baseDirectory, fileName);
-            if (!File.Exists(filePath))
+            var fullPath = Path.Combine(GetFullPath(currentPath), fileName);
+            if (!File.Exists(fullPath))
             {
                 response.StatusCode = (int)HttpStatusCode.NotFound;
                 response.Close();
@@ -212,7 +291,7 @@ namespace ffs
             try
             {
                 Log($"开始下载: {fileName}");
-                using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true))
+                using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true))
                 {
                     response.ContentType = "application/octet-stream";
                     var encodedFileName = WebUtility.UrlEncode(fileName).Replace("+", "%20");
@@ -250,15 +329,17 @@ namespace ffs
                     return;
                 }
 
-                Log("开始处理多文件上传...");
+                var currentPath = GetCurrentPath(request);
+                Log($"开始处理多文件上传到目录: {(string.IsNullOrEmpty(currentPath) ? "根目录" : currentPath)}");
                 
                 using (var stream = request.InputStream)
                 {
-                    await ParseMultipartFormData(stream, boundary);
+                    await ParseMultipartFormData(stream, boundary, currentPath);
                 }
 
-                response.StatusCode = (int)HttpStatusCode.SeeOther;
-                response.RedirectLocation = "/";
+                var redirectPath = string.IsNullOrEmpty(currentPath) ? "/" : "/?path=" + WebUtility.UrlEncode(currentPath);
+                response.StatusCode = (int)HttpStatusCode.Redirect;
+                response.RedirectLocation = redirectPath;
                 response.Close();
                 Log("所有文件上传完成");
             }
@@ -273,6 +354,8 @@ namespace ffs
         private async Task HandleDeleteAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
             var fileName = request.QueryString["name"];
+            var currentPath = GetCurrentPath(request);
+            
             if (string.IsNullOrEmpty(fileName))
             {
                 response.StatusCode = (int)HttpStatusCode.BadRequest;
@@ -280,8 +363,8 @@ namespace ffs
                 return;
             }
 
-            var filePath = Path.Combine(_baseDirectory, fileName);
-            if (!File.Exists(filePath))
+            var fullPath = Path.Combine(GetFullPath(currentPath), fileName);
+            if (!File.Exists(fullPath))
             {
                 response.StatusCode = (int)HttpStatusCode.NotFound;
                 response.Close();
@@ -290,7 +373,7 @@ namespace ffs
 
             try
             {
-                await Task.Run(() => File.Delete(filePath));
+                await Task.Run(() => File.Delete(fullPath));
                 Log($"文件已删除: {fileName}");
                 response.StatusCode = (int)HttpStatusCode.OK;
                 byte[] buffer = Encoding.UTF8.GetBytes("File deleted successfully");
@@ -320,15 +403,11 @@ namespace ffs
             return null;
         }
 
-        private async Task ParseMultipartFormData(Stream stream, string boundary)
+        private async Task ParseMultipartFormData(Stream stream, string boundary, string currentPath = "")
         {
             var boundaryBytes = Encoding.UTF8.GetBytes("--" + boundary);
             var endBoundaryBytes = Encoding.UTF8.GetBytes("--" + boundary + "--");
-            
-            // 使用更稳健的方式解析 Multipart
-            // 这里我们手动查找边界并保存文件
-            // 注意：对于大文件，应该流式处理，这里简单起见先读入内存处理小文件
-            // 如果需要支持超大文件，逻辑需要更复杂
+            var targetDir = GetFullPath(currentPath);
             
             using (var memoryStream = new MemoryStream())
             {
@@ -343,10 +422,8 @@ namespace ffs
                     
                     position = start + boundaryBytes.Length;
                     
-                    // 检查是否是结束边界
                     if (IndexOf(data, endBoundaryBytes, start) == start) break;
 
-                    // 查找文件头结束位置
                     var headerEndBytes = Encoding.UTF8.GetBytes("\r\n\r\n");
                     int headerEnd = IndexOf(data, headerEndBytes, position);
                     if (headerEnd == -1) break;
@@ -354,17 +431,15 @@ namespace ffs
                     var headerData = Encoding.UTF8.GetString(data, position, headerEnd - position);
                     position = headerEnd + headerEndBytes.Length;
 
-                    // 提取文件名
                     var fileName = GetFileNameFromHeader(headerData);
                     if (string.IsNullOrEmpty(fileName)) continue;
 
-                    // 查找下一个边界作为当前文件内容的结束
                     int nextBoundary = IndexOf(data, boundaryBytes, position);
                     if (nextBoundary == -1) nextBoundary = data.Length;
 
-                    int contentEnd = nextBoundary - 2; // 去掉 \r\n
+                    int contentEnd = nextBoundary - 2;
                     
-                    var filePath = Path.Combine(_baseDirectory, fileName);
+                    var filePath = Path.Combine(targetDir, fileName);
                     Log($"保存文件: {fileName}");
                     await File.WriteAllBytesAsync(filePath, data[position..contentEnd]);
                     

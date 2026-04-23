@@ -27,6 +27,11 @@
         .search-input { padding-left: 2.75rem; border-radius: 0.75rem; border: 1px solid #e2e8f0; height: 3rem; }
         .stats-badge { background: #eff6ff; color: var(--primary-color); padding: 0.5rem 1rem; border-radius: 2rem; font-weight: 600; font-size: 0.875rem; }
         .progress-container { display: none; margin-top: 1.5rem; }
+        .breadcrumb-nav { background: #f1f5f9; padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1rem; }
+        .breadcrumb-nav a { color: var(--primary-color); text-decoration: none; }
+        .breadcrumb-nav a:hover { text-decoration: underline; }
+        .delete-btn { display: none; }
+        .delete-btn.show { display: inline-block !important; }
     </style>
 </head>
 <body>
@@ -36,8 +41,14 @@
         <a class="navbar-brand" href="/">
             <i class="fas fa-layer-group me-2"></i>Enterprise Cloud
         </a>
-        <div class="d-flex align-items-center">
+        <div class="d-flex align-items-center gap-3">
             <span class="stats-badge"><i class="fas fa-server me-2"></i>节点正常</span>
+            <button class="btn btn-outline-primary btn-sm" id="loginBtn" onclick="showLoginModal()">
+                <i class="fas fa-lock me-1"></i>管理员登录
+            </button>
+            <button class="btn btn-outline-secondary btn-sm d-none" id="logoutBtn" onclick="logout()">
+                <i class="fas fa-sign-out-alt me-1"></i>退出
+            </button>
         </div>
     </div>
 </nav>
@@ -52,6 +63,10 @@
                     <button class="btn btn-light btn-sm" onclick="location.reload()">
                         <i class="fas fa-arrows-rotate me-1"></i>刷新
                     </button>
+                </div>
+
+                <div class="breadcrumb-nav" id="breadcrumbNav">
+                    <!-- {{BREADCRUMB_NAV}} -->
                 </div>
 
                 <div class="search-wrapper mb-4">
@@ -70,6 +85,7 @@
             <div class="main-card p-4">
                 <h5 class="mb-4 fw-bold">上传中心</h5>
                 <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
+                    <input type="hidden" name="currentPath" id="currentPathInput" value="">
                     <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
                         <i class="fas fa-cloud-arrow-up fa-3x mb-3 text-primary opacity-50"></i>
                         <p class="mb-1 fw-bold">点击或拖拽文件</p>
@@ -93,18 +109,6 @@
                         <i class="fas fa-paper-plane me-2"></i>开始上传
                     </button>
                 </form>
-
-                <div class="mt-4 pt-4 border-top">
-                    <h6 class="text-uppercase text-muted fw-bold small mb-3">存储状态</h6>
-                    <div class="d-flex justify-content-between small mb-2">
-                        <span class="text-muted">当前路径</span>
-                        <span class="text-dark text-truncate ms-2" title="{{STORAGE_PATH}}">{{STORAGE_PATH}}</span>
-                    </div>
-                    <div class="d-flex justify-content-between small">
-                        <span class="text-muted">安全级别</span>
-                        <span class="text-success fw-bold">企业加密级</span>
-                    </div>
-                </div>
             </div>
         </div>
     </div>
@@ -114,12 +118,84 @@
     <p>&copy; 2026 Enterprise Cloud Service. All rights reserved.</p>
 </footer>
 
+<!-- 登录Modal -->
+<div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold"><i class="fas fa-lock me-2 text-primary"></i>管理员登录</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <div class="mb-3">
+                    <label class="form-label small text-muted">请输入管理员密码</label>
+                    <input type="password" class="form-control" id="passwordInput" placeholder="请输入密码" onkeypress="handlePasswordEnter(event)">
+                    <div class="invalid-feedback" id="passwordError">密码错误，请重试</div>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" onclick="attemptLogin()">确认登录</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.0/js/bootstrap.bundle.min.js"></script>
 <script>
-    const dropZone = document.getElementById('dropZone');
-    const fileInput = document.getElementById('fileInput');
-    const selectionList = document.getElementById('selectionList');
-    const uploadBtn = document.getElementById('uploadBtn');
-    const uploadForm = document.getElementById('uploadForm');
+    let isLoggedIn = false;
+    let loginModal = null;
+    const CORRECT_PASSWORD = '123';
+
+    document.addEventListener('DOMContentLoaded', function() {
+        loginModal = new bootstrap.Modal(document.getElementById('loginModal'));
+        document.getElementById('currentPathInput').value = '{{CURRENT_PATH}}';
+    });
+
+    function showLoginModal() {
+        document.getElementById('passwordInput').value = '';
+        document.getElementById('passwordInput').classList.remove('is-invalid');
+        loginModal.show();
+    }
+
+    function handlePasswordEnter(event) {
+        if (event.key === 'Enter') {
+            attemptLogin();
+        }
+    }
+
+    function attemptLogin() {
+        const password = document.getElementById('passwordInput').value;
+        if (password === CORRECT_PASSWORD) {
+            isLoggedIn = true;
+            loginModal.hide();
+            document.getElementById('loginBtn').classList.add('d-none');
+            document.getElementById('logoutBtn').classList.remove('d-none');
+            document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.add('show'));
+            sessionStorage.setItem('fileServiceLoggedIn', 'true');
+        } else {
+            document.getElementById('passwordInput').classList.add('is-invalid');
+        }
+    }
+
+    function logout() {
+        isLoggedIn = false;
+        sessionStorage.removeItem('fileServiceLoggedIn');
+        document.getElementById('loginBtn').classList.remove('d-none');
+        document.getElementById('logoutBtn').classList.add('d-none');
+        document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.remove('show'));
+    }
+
+    function checkLoginStatus() {
+        if (sessionStorage.getItem('fileServiceLoggedIn') === 'true') {
+            isLoggedIn = true;
+            document.getElementById('loginBtn').classList.add('d-none');
+            document.getElementById('logoutBtn').classList.remove('d-none');
+            document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.add('show'));
+        }
+    }
+
+    checkLoginStatus();
 
     function filterFiles() {
         const query = document.getElementById('fileSearch').value.toLowerCase();
@@ -199,7 +275,7 @@
             return;
         }
         try {
-            const response = await fetch(`/delete?name=${fileName}`, { method: 'DELETE' });
+            const response = await fetch(`/delete?name=${fileName}&path={{CURRENT_PATH}}`, { method: 'DELETE' });
             if (response.ok) {
                 location.reload();
             } else {
@@ -208,6 +284,12 @@
         } catch (error) {
             alert('删除失败: ' + error.message);
         }
+    }
+
+    function navigateToFolder(folderName) {
+        const currentPath = '{{CURRENT_PATH}}';
+        const newPath = currentPath ? currentPath + '/' + folderName : folderName;
+        window.location.href = '/?path=' + encodeURIComponent(newPath);
     }
 </script>
 </body>
