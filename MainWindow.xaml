@@ -5,25 +5,104 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ffs"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid Margin="20">
-        <StackPanel>
-            <TextBlock Text="文件服务正在运行..." FontSize="24" FontWeight="Bold" Margin="0,0,0,10"/>
-            <TextBlock x:Name="PortTextBlock" Text="端口: 9520" FontSize="18" Margin="0,0,0,5"/>
-            <TextBlock x:Name="UrlTextBlock" Text="访问地址: http://localhost:9520" FontSize="18" Margin="0,0,0,20"/>
-            
-            <TextBlock Text="存储目录:" FontSize="16" FontWeight="Bold" Margin="0,0,0,5"/>
+        Title="企业级文件服务中心 - 控制台" Height="650" Width="1000"
+        Background="#F1F5F9" FontFamily="Microsoft YaHei UI">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- 左侧边栏 -->
+        <Border Background="#1E293B" Grid.Column="0">
             <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="PathTextBlock" Text="..." FontSize="14" Foreground="Gray" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="更改目录" Click="ChangeDirectory_Click" Margin="10,0,0,0" Padding="10,2"/>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Logo/标题 -->
+                <StackPanel Margin="24,32,24,32">
+                    <TextBlock Text="FILE SERVICE" Foreground="#38BDF8" FontSize="12" FontWeight="Black"/>
+                    <TextBlock Text="控制面板" Foreground="White" FontSize="24" FontWeight="Bold" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <!-- 导航/信息 -->
+                <StackPanel Grid.Row="1" Margin="16,0">
+                    <Border Background="#334155" CornerRadius="8" Padding="16" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="服务状态" Foreground="#94A3B8" FontSize="12" Margin="0,0,0,8"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="#22C55E" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="运行中" Foreground="White" FontSize="16" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#334155" CornerRadius="8" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="访问地址" Foreground="#94A3B8" FontSize="12" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="UrlTextBlock" Text="http://localhost:9520" Foreground="White" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Button Content="点击复制" Margin="0,8,0,0" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}" Foreground="#38BDF8" Click="CopyUrl_Click"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 底部操作 -->
+                <StackPanel Grid.Row="2" Margin="16,24">
+                    <Button Content="在浏览器中打开" Click="OpenBrowser_Click" Height="40" Background="#38BDF8" Foreground="White" BorderThickness="0">
+                        <Button.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </Button.Resources>
+                    </Button>
+                </StackPanel>
             </Grid>
-            
-            <Button Content="打开存储目录" Click="OpenDirectory_Click" Margin="0,20,0,10" Padding="10,5"/>
-            <Button Content="在浏览器中打开" Click="OpenBrowser_Click" Padding="10,5"/>
-        </StackPanel>
+        </Border>
+
+        <!-- 右侧主内容 -->
+        <Grid Grid.Column="1" Margin="24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶部配置栏 -->
+            <Border Background="White" CornerRadius="12" Padding="24" Margin="0,0,0,24">
+                <StackPanel>
+                    <TextBlock Text="存储配置" FontSize="18" FontWeight="Bold" Margin="0,0,0,16"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                            <TextBlock x:Name="PathTextBlock" Text="..." VerticalAlignment="Center" Foreground="#64748B"/>
+                        </Border>
+                        <Button Grid.Column="1" Content="更改目录" Click="ChangeDirectory_Click" Margin="12,0,0,0" Padding="16,0" Height="36" Background="#F1F5F9" BorderBrush="#E2E8F0"/>
+                        <Button Grid.Column="2" Content="打开文件夹" Click="OpenDirectory_Click" Margin="12,0,0,0" Padding="16,0" Height="36" Background="#F1F5F9" BorderBrush="#E2E8F0"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 日志监控区 -->
+            <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="24">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="实时监控日志" FontSize="18" FontWeight="Bold" Margin="0,0,0,16"/>
+                    <TextBox Grid.Row="1" x:Name="LogTextBox" IsReadOnly="True" 
+                             Background="#0F172A" Foreground="#38BDF8" 
+                             FontFamily="Consolas" FontSize="13"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             BorderThickness="0" Padding="12"/>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

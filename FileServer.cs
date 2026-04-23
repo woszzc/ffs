@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace ffs
 {
@@ -12,11 +13,16 @@ namespace ffs
         private readonly HttpListener _listener;
         private string _baseDirectory;
         private readonly int _port;
+        private readonly string _templatePath;
+
+        public event Action<string>? OnLog;
 
         public FileServer(int port, string baseDirectory)
         {
             _port = port;
             _baseDirectory = baseDirectory;
+            _templatePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Web", "index.html");
+            
             if (!Directory.Exists(_baseDirectory))
             {
                 Directory.CreateDirectory(_baseDirectory);
@@ -31,6 +37,7 @@ namespace ffs
             try
             {
                 _listener.Start();
+                Log($"服务启动成功: http://localhost:{_port}/");
                 while (_listener.IsListening)
                 {
                     try
@@ -46,7 +53,7 @@ namespace ffs
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Server error: {ex.Message}");
+                Log($"服务器错误: {ex.Message}");
             }
         }
 
@@ -56,6 +63,7 @@ namespace ffs
             {
                 _listener.Stop();
                 _listener.Close();
+                Log("服务已停止");
             }
         }
 
@@ -64,7 +72,13 @@ namespace ffs
             if (Directory.Exists(newDirectory))
             {
                 _baseDirectory = newDirectory;
+                Log($"存储目录已更新为: {newDirectory}");
             }
+        }
+
+        private void Log(string message)
+        {
+            OnLog?.Invoke($"[{DateTime.Now:HH:mm:ss}] {message}");
         }
 
         private async Task HandleRequestAsync(HttpListenerContext context)
@@ -74,6 +88,8 @@ namespace ffs
 
             try
             {
+                Log($"{request.HttpMethod} {request.Url?.AbsolutePath}");
+
                 if (request.HttpMethod == "GET")
                 {
                     if (request.Url?.AbsolutePath == "/")
@@ -94,6 +110,10 @@ namespace ffs
                 {
                     await HandleUploadAsync(request, response);
                 }
+                else if (request.HttpMethod == "DELETE" && request.Url?.AbsolutePath == "/delete")
+                {
+                    await HandleDeleteAsync(request, response);
+                }
                 else
                 {
                     response.StatusCode = (int)HttpStatusCode.MethodNotAllowed;
@@ -102,6 +122,7 @@ namespace ffs
             }
             catch (Exception ex)
             {
+                Log($"处理请求出错: {ex.Message}");
                 try
                 {
                     response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -116,191 +137,279 @@ namespace ffs
 
         private async Task ServeFileListAsync(HttpListenerResponse response)
         {
+            string template = "<html><body>Template not found. Please ensure Web/index.html exists.</body></html>";
+            if (File.Exists(_templatePath))
+            {
+                template = await File.ReadAllTextAsync(_templatePath);
+            }
+
             var files = Directory.GetFiles(_baseDirectory);
-            var sb = new StringBuilder();
-            
-            sb.Append("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>");
-            sb.Append("<meta name='viewport' content='width=device-width, initial-scale=1.0'>");
-            sb.Append("<title>企业级文件服务中心</title>");
-            sb.Append("<link href='https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.0/css/bootstrap.min.css' rel='stylesheet'>");
-            sb.Append("<link href='https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css' rel='stylesheet'>");
-            sb.Append("<style>");
-            sb.Append("body { background-color: #f4f7f9; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }");
-            sb.Append(".navbar { background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); padding: 1rem 0; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }");
-            sb.Append(".card { border: none; border-radius: 16px; box-shadow: 0 8px 24px rgba(149, 157, 165, 0.1); overflow: hidden; margin-bottom: 2rem; }");
-            sb.Append(".card-header { background: white; border-bottom: 1px solid #edf2f7; padding: 1.25rem 1.5rem; }");
-            sb.Append(".file-item { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); border-bottom: 1px solid #f1f5f9; cursor: default; }");
-            sb.Append(".file-item:hover { background-color: #f8fafc; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.03); }");
-            sb.Append(".file-icon { font-size: 1.5rem; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #f1f5f9; transition: all 0.2s; }");
-            sb.Append(".file-item:hover .file-icon { background: white; box-shadow: 0 4px 8px rgba(0,0,0,0.05); }");
-            sb.Append(".upload-area { border: 2px dashed #e2e8f0; border-radius: 20px; padding: 3rem 2rem; background: white; transition: all 0.3s; cursor: pointer; position: relative; }");
-            sb.Append(".upload-area:hover { border-color: #3182ce; background: #ebf8ff; }");
-            sb.Append(".btn-upload { background: #3182ce; border: none; border-radius: 12px; padding: 0.75rem 1.5rem; font-weight: 600; transition: all 0.2s; }");
-            sb.Append(".btn-upload:hover { background: #2b6cb0; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(49, 130, 206, 0.3); }");
-            sb.Append(".search-box { border-radius: 12px; border: 1px solid #e2e8f0; padding: 0.75rem 1rem 0.75rem 2.5rem; transition: all 0.2s; }");
-            sb.Append(".search-box:focus { border-color: #3182ce; box-shadow: 0 0 0 3px rgba(49, 130, 206, 0.1); outline: none; }");
-            sb.Append(".search-icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: #a0aec0; }");
-            sb.Append(".empty-state { padding: 4rem 2rem; text-align: center; color: #718096; }");
-            sb.Append(".progress { height: 8px; border-radius: 4px; display: none; margin-top: 1rem; }");
-            sb.Append("</style></head><body>");
+            var fileListHtml = new StringBuilder();
 
-            sb.Append("<nav class='navbar navbar-dark mb-5'><div class='container'>");
-            sb.Append("<a class='navbar-brand fw-bold fs-4' href='/'><i class='fas fa-shield-alt me-2'></i> 企业级安全文件存储</a>");
-            sb.Append("<div class='d-flex align-items-center text-white-50 small'>");
-            sb.Append("<span class='me-3'><i class='fas fa-check-circle me-1 text-success'></i> 系统已加密</span>");
-            sb.Append("<span><i class='fas fa-clock me-1'></i> " + DateTime.Now.ToString("yyyy-MM-dd") + "</span>");
-            sb.Append("</div></div></nav>");
+            foreach (var file in files)
+            {
+                var fileName = Path.GetFileName(file);
+                var fileInfo = new FileInfo(file);
+                var size = FormatFileSize(fileInfo.Length);
+                var ext = Path.GetExtension(file).ToLower();
+                var icon = GetFileIcon(ext);
+                var encodedFileName = WebUtility.UrlEncode(fileName);
 
-            sb.Append("<div class='container'><div class='row g-4'>");
-
-            // 左侧主要内容
-            sb.Append("<div class='col-lg-8'>");
-            
-            // 搜索与工具栏
-            sb.Append("<div class='card mb-4'><div class='card-body p-3'>");
-            sb.Append("<div class='position-relative'>");
-            sb.Append("<i class='fas fa-search search-icon'></i>");
-            sb.Append("<input type='text' id='fileSearch' class='form-control search-box' placeholder='搜索文件名...' onkeyup='filterFiles()'>");
-            sb.Append("</div></div></div>");
-
-            // 文件列表卡片
-            sb.Append("<div class='card'><div class='card-header d-flex justify-content-between align-items-center'>");
-            sb.Append("<h5 class='mb-0 fw-bold text-dark'><i class='fas fa-list me-2 text-primary'></i> 文件库</h5>");
-            sb.Append("<div class='dropdown'><button class='btn btn-light btn-sm rounded-pill px-3' type='button' onclick='location.reload()'>");
-            sb.Append("<i class='fas fa-sync-alt me-1'></i> 刷新</button></div></div>");
-            sb.Append("<div class='card-body p-0'>");
-            sb.Append("<div class='list-group list-group-flush' id='fileList'>");
+                fileListHtml.Append($@"
+                    <div class='file-item d-flex align-items-center justify-content-between p-3' data-name='{fileName}'>
+                        <div class='d-flex align-items-center overflow-hidden flex-grow-1'>
+                            <div class='file-icon'><i class='{icon}'></i></div>
+                            <div class='ms-3 text-truncate'>
+                                <div class='fw-bold text-dark text-truncate'>{fileName}</div>
+                                <div class='text-muted small'>{fileInfo.LastWriteTime:yyyy-MM-dd HH:mm} · {size}</div>
+                            </div>
+                        </div>
+                        <div class='ms-3 d-flex gap-2 flex-shrink-0'>
+                            <button onclick=""deleteFile('{encodedFileName}')"" class='btn btn-outline-danger btn-sm rounded-pill px-3'>
+                                <i class='fas fa-trash me-1'></i>删除
+                            </button>
+                            <a href='/download?name={encodedFileName}' class='btn btn-light btn-sm rounded-pill px-3'>
+                                <i class='fas fa-download me-1'></i>下载
+                            </a>
+                        </div>
+                    </div>");
+            }
 
             if (files.Length == 0)
             {
-                sb.Append("<div class='empty-state'><i class='fas fa-folder-open fa-4x mb-3 opacity-25'></i><h5>文件夹空空如也</h5><p>您可以点击右侧的上传按钮来添加文件</p></div>");
+                fileListHtml.Append("<div class='text-center py-5 text-muted'><i class='fas fa-folder-open fa-3x mb-3 opacity-20'></i><p>暂无文件内容</p></div>");
             }
-            else
-            {
-                foreach (var file in files)
-                {
-                    var fileName = Path.GetFileName(file);
-                    var fileInfo = new FileInfo(file);
-                    var size = FormatFileSize(fileInfo.Length);
-                    var ext = Path.GetExtension(file).ToLower();
-                    var icon = GetFileIcon(ext);
 
-                    sb.Append("<div class='list-group-item file-item p-3 d-flex align-items-center justify-content-between' data-name='" + fileName.ToLower() + "'>");
-                    sb.Append("<div class='d-flex align-items-center overflow-hidden'>");
-                    sb.Append("<div class='file-icon'><i class='" + icon + "'></i></div>");
-                    sb.Append("<div class='ms-3 text-truncate'>");
-                    sb.Append("<div class='fw-bold text-dark text-truncate' title='" + fileName + "'>" + fileName + "</div>");
-                    sb.Append("<small class='text-muted'>" + fileInfo.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + " · " + size + "</small>");
-                    sb.Append("</div></div>");
-                    sb.Append("<div class='ms-3 flex-shrink-0'>");
-                    sb.Append("<a href='/download?name=" + WebUtility.UrlEncode(fileName) + "' class='btn btn-primary btn-sm rounded-pill px-4 shadow-sm'>");
-                    sb.Append("<i class='fas fa-download me-1'></i> 下载</a>");
-                    sb.Append("</div></div>");
-                }
-            }
-            sb.Append("</div></div></div></div>");
+            string finalHtml = template
+                .Replace("<!-- {{FILE_LIST_CONTENT}} -->", fileListHtml.ToString())
+                .Replace("{{STORAGE_PATH}}", _baseDirectory);
 
-            // 右侧侧边栏
-            sb.Append("<div class='col-lg-4'>");
-            
-            // 上传卡片
-            sb.Append("<div class='card'><div class='card-body'>");
-            sb.Append("<h5 class='fw-bold mb-4'><i class='fas fa-cloud-upload-alt me-2 text-primary'></i> 文件上传</h5>");
-            sb.Append("<form action='/upload' method='post' enctype='multipart/form-data' id='uploadForm'>");
-            sb.Append("<div class='upload-area' id='dropZone' onclick='document.getElementById(\"fileInput\").click()'>");
-            sb.Append("<i class='fas fa-file-upload fa-3x mb-3 text-primary opacity-50'></i>");
-            sb.Append("<p class='mb-1 fw-bold'>选择文件或拖拽至此</p>");
-            sb.Append("<p class='text-muted small mb-0'>支持所有类型的文件上传</p>");
-            sb.Append("<input type='file' name='file' id='fileInput' class='d-none' onchange='handleFileSelect(this)'>");
-            sb.Append("</div>");
-            sb.Append("<div id='selectedFileInfo' class='mt-3 d-none'>");
-            sb.Append("<div class='d-flex align-items-center p-2 bg-light rounded-3'>");
-            sb.Append("<i class='fas fa-file-alt text-primary me-2'></i>");
-            sb.Append("<span id='fileNameDisplay' class='text-truncate small flex-grow-1'></span>");
-            sb.Append("<i class='fas fa-times text-danger cursor-pointer' onclick='clearSelection(event)'></i>");
-            sb.Append("</div>");
-            sb.Append("<div class='progress' id='uploadProgress'><div class='progress-bar progress-bar-striped progress-bar-animated' role='progressbar' style='width: 0%'></div></div>");
-            sb.Append("</div>");
-            sb.Append("<button type='submit' class='btn btn-upload btn-primary w-100 mt-4' id='uploadBtn' disabled>");
-            sb.Append("<i class='fas fa-paper-plane me-2'></i> 立即上传</button>");
-            sb.Append("</form></div></div>");
-
-            // 存储详情
-            sb.Append("<div class='card'><div class='card-body'>");
-            sb.Append("<h6 class='text-uppercase text-muted small fw-bold mb-4'>存储节点详情</h6>");
-            sb.Append("<div class='mb-3'><label class='text-muted small'>物理路径</label>");
-            sb.Append("<div class='text-dark small text-break p-2 bg-light rounded-2 mt-1'>" + _baseDirectory + "</div></div>");
-            sb.Append("<div class='d-flex justify-content-between mb-2 small'><span>状态</span><span class='text-success fw-bold'>运行中</span></div>");
-            sb.Append("<div class='d-flex justify-content-between small'><span>并发限制</span><span class='text-dark'>无限制</span></div>");
-            sb.Append("</div></div>");
-
-            sb.Append("</div></div></div>");
-
-            // 全局页脚
-            sb.Append("<footer class='container mt-5 mb-4 text-center text-muted small'>");
-            sb.Append("<p>&copy; " + DateTime.Now.Year + " 企业级文件服务中心 · 安全可信的文件传输解决方案</p>");
-            sb.Append("</footer>");
-
-            sb.Append("<script>");
-            sb.Append("function filterFiles() {");
-            sb.Append("  const input = document.getElementById('fileSearch');");
-            sb.Append("  const filter = input.value.toLowerCase();");
-            sb.Append("  const list = document.getElementById('fileList');");
-            sb.Append("  const items = list.getElementsByClassName('file-item');");
-            sb.Append("  for (let i = 0; i < items.length; i++) {");
-            sb.Append("    const name = items[i].getAttribute('data-name');");
-            sb.Append("    if (name.indexOf(filter) > -1) {");
-            sb.Append("      items[i].style.display = '';");
-            sb.Append("    } else {");
-            sb.Append("      items[i].style.display = 'none';");
-            sb.Append("    }");
-            sb.Append("  }");
-            sb.Append("}");
-            
-            sb.Append("function handleFileSelect(input) {");
-            sb.Append("  const info = document.getElementById('selectedFileInfo');");
-            sb.Append("  const name = document.getElementById('fileNameDisplay');");
-            sb.Append("  const btn = document.getElementById('uploadBtn');");
-            sb.Append("  if (input.files.length > 0) {");
-            sb.Append("    name.textContent = input.files[0].name;");
-            sb.Append("    info.classList.remove('d-none');");
-            sb.Append("    btn.disabled = false;");
-            sb.Append("  }");
-            sb.Append("}");
-
-            sb.Append("function clearSelection(e) {");
-            sb.Append("  e.stopPropagation();");
-            sb.Append("  document.getElementById('fileInput').value = '';");
-            sb.Append("  document.getElementById('selectedFileInfo').classList.add('d-none');");
-            sb.Append("  document.getElementById('uploadBtn').disabled = true;");
-            sb.Append("}");
-
-            sb.Append("const dropZone = document.getElementById('dropZone');");
-            sb.Append("dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#3182ce'; });");
-            sb.Append("dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#e2e8f0'; });");
-            sb.Append("dropZone.addEventListener('drop', (e) => {");
-            sb.Append("  e.preventDefault();");
-            sb.Append("  dropZone.style.borderColor = '#e2e8f0';");
-            sb.Append("  const files = e.dataTransfer.files;");
-            sb.Append("  if (files.length > 0) {");
-            sb.Append("    document.getElementById('fileInput').files = files;");
-            sb.Append("    handleFileSelect(document.getElementById('fileInput'));");
-            sb.Append("  }");
-            sb.Append("});");
-
-            sb.Append("document.getElementById('uploadForm').onsubmit = function() {");
-            sb.Append("  document.getElementById('uploadProgress').style.display = 'block';");
-            sb.Append("  document.getElementById('uploadBtn').disabled = true;");
-            sb.Append("  document.getElementById('uploadBtn').innerHTML = '<i class=\"fas fa-spinner fa-spin me-2\"></i> 正在上传...';");
-            sb.Append("};");
-            sb.Append("</script>");
-            sb.Append("</body></html>");
-
-            byte[] buffer = Encoding.UTF8.GetBytes(sb.ToString());
+            byte[] buffer = Encoding.UTF8.GetBytes(finalHtml);
             response.ContentType = "text/html; charset=utf-8";
             response.ContentLength64 = buffer.Length;
             await response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
             response.Close();
+        }
+
+        private async Task ServeDownloadAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var fileName = request.QueryString["name"];
+            if (string.IsNullOrEmpty(fileName))
+            {
+                response.StatusCode = (int)HttpStatusCode.BadRequest;
+                response.Close();
+                return;
+            }
+
+            var filePath = Path.Combine(_baseDirectory, fileName);
+            if (!File.Exists(filePath))
+            {
+                response.StatusCode = (int)HttpStatusCode.NotFound;
+                response.Close();
+                return;
+            }
+
+            try
+            {
+                Log($"开始下载: {fileName}");
+                using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true))
+                {
+                    response.ContentType = "application/octet-stream";
+                    var encodedFileName = WebUtility.UrlEncode(fileName).Replace("+", "%20");
+                    response.AddHeader("Content-Disposition", $"attachment; filename=\"{fileName}\"; filename*=UTF-8''{encodedFileName}");
+                    response.ContentLength64 = fs.Length;
+                    
+                    await fs.CopyToAsync(response.OutputStream);
+                    response.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"下载失败: {ex.Message}");
+                response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                response.Close();
+            }
+        }
+
+        private async Task HandleUploadAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            if (!request.HasEntityBody)
+            {
+                response.StatusCode = (int)HttpStatusCode.BadRequest;
+                response.Close();
+                return;
+            }
+
+            try
+            {
+                var boundary = GetBoundary(request.ContentType ?? "");
+                if (boundary == null)
+                {
+                    response.StatusCode = (int)HttpStatusCode.BadRequest;
+                    response.Close();
+                    return;
+                }
+
+                Log("开始处理多文件上传...");
+                
+                using (var stream = request.InputStream)
+                {
+                    await ParseMultipartFormData(stream, boundary);
+                }
+
+                response.StatusCode = (int)HttpStatusCode.SeeOther;
+                response.RedirectLocation = "/";
+                response.Close();
+                Log("所有文件上传完成");
+            }
+            catch (Exception ex)
+            {
+                Log($"上传失败: {ex.Message}");
+                response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                response.Close();
+            }
+        }
+
+        private async Task HandleDeleteAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var fileName = request.QueryString["name"];
+            if (string.IsNullOrEmpty(fileName))
+            {
+                response.StatusCode = (int)HttpStatusCode.BadRequest;
+                response.Close();
+                return;
+            }
+
+            var filePath = Path.Combine(_baseDirectory, fileName);
+            if (!File.Exists(filePath))
+            {
+                response.StatusCode = (int)HttpStatusCode.NotFound;
+                response.Close();
+                return;
+            }
+
+            try
+            {
+                await Task.Run(() => File.Delete(filePath));
+                Log($"文件已删除: {fileName}");
+                response.StatusCode = (int)HttpStatusCode.OK;
+                byte[] buffer = Encoding.UTF8.GetBytes("File deleted successfully");
+                response.ContentLength64 = buffer.Length;
+                await response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
+                response.Close();
+            }
+            catch (Exception ex)
+            {
+                Log($"删除失败: {ex.Message}");
+                response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                response.Close();
+            }
+        }
+
+        private string? GetBoundary(string contentType)
+        {
+            var parts = contentType.Split(';');
+            foreach (var part in parts)
+            {
+                var trimmed = part.Trim();
+                if (trimmed.StartsWith("boundary="))
+                {
+                    return trimmed.Substring("boundary=".Length);
+                }
+            }
+            return null;
+        }
+
+        private async Task ParseMultipartFormData(Stream stream, string boundary)
+        {
+            var boundaryBytes = Encoding.UTF8.GetBytes("--" + boundary);
+            var endBoundaryBytes = Encoding.UTF8.GetBytes("--" + boundary + "--");
+            
+            // 使用更稳健的方式解析 Multipart
+            // 这里我们手动查找边界并保存文件
+            // 注意：对于大文件，应该流式处理，这里简单起见先读入内存处理小文件
+            // 如果需要支持超大文件，逻辑需要更复杂
+            
+            using (var memoryStream = new MemoryStream())
+            {
+                await stream.CopyToAsync(memoryStream);
+                var data = memoryStream.ToArray();
+                
+                int position = 0;
+                while (position < data.Length)
+                {
+                    int start = IndexOf(data, boundaryBytes, position);
+                    if (start == -1) break;
+                    
+                    position = start + boundaryBytes.Length;
+                    
+                    // 检查是否是结束边界
+                    if (IndexOf(data, endBoundaryBytes, start) == start) break;
+
+                    // 查找文件头结束位置
+                    var headerEndBytes = Encoding.UTF8.GetBytes("\r\n\r\n");
+                    int headerEnd = IndexOf(data, headerEndBytes, position);
+                    if (headerEnd == -1) break;
+
+                    var headerData = Encoding.UTF8.GetString(data, position, headerEnd - position);
+                    position = headerEnd + headerEndBytes.Length;
+
+                    // 提取文件名
+                    var fileName = GetFileNameFromHeader(headerData);
+                    if (string.IsNullOrEmpty(fileName)) continue;
+
+                    // 查找下一个边界作为当前文件内容的结束
+                    int nextBoundary = IndexOf(data, boundaryBytes, position);
+                    if (nextBoundary == -1) nextBoundary = data.Length;
+
+                    int contentEnd = nextBoundary - 2; // 去掉 \r\n
+                    
+                    var filePath = Path.Combine(_baseDirectory, fileName);
+                    Log($"保存文件: {fileName}");
+                    await File.WriteAllBytesAsync(filePath, data[position..contentEnd]);
+                    
+                    position = nextBoundary;
+                }
+            }
+        }
+
+        private string? GetFileNameFromHeader(string header)
+        {
+            var lines = header.Split("\r\n");
+            foreach (var line in lines)
+            {
+                if (line.StartsWith("Content-Disposition", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parts = line.Split(';');
+                    foreach (var part in parts)
+                    {
+                        var trimmed = part.Trim();
+                        if (trimmed.StartsWith("filename=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return trimmed.Substring("filename=".Length).Trim('"');
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private int IndexOf(byte[] source, byte[] pattern, int offset = 0)
+        {
+            for (int i = offset; i <= source.Length - pattern.Length; i++)
+            {
+                bool match = true;
+                for (int j = 0; j < pattern.Length; j++)
+                {
+                    if (source[i + j] != pattern[j])
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) return i;
+            }
+            return -1;
         }
 
         private string FormatFileSize(long bytes)
@@ -329,127 +438,6 @@ namespace ffs
                 ".txt" => "fas fa-file-alt text-muted",
                 _ => "fas fa-file text-secondary"
             };
-        }
-
-        private async Task ServeDownloadAsync(HttpListenerRequest request, HttpListenerResponse response)
-        {
-            var fileName = request.QueryString["name"];
-            if (string.IsNullOrEmpty(fileName))
-            {
-                response.StatusCode = (int)HttpStatusCode.BadRequest;
-                response.Close();
-                return;
-            }
-
-            var filePath = Path.Combine(_baseDirectory, fileName);
-            if (!File.Exists(filePath))
-            {
-                response.StatusCode = (int)HttpStatusCode.NotFound;
-                response.Close();
-                return;
-            }
-
-            try
-            {
-                byte[] buffer = await File.ReadAllBytesAsync(filePath);
-                response.ContentType = "application/octet-stream";
-                
-                var encodedFileName = WebUtility.UrlEncode(fileName).Replace("+", "%20");
-                response.AddHeader("Content-Disposition", $"attachment; filename=\"{fileName}\"; filename*=UTF-8''{encodedFileName}");
-                
-                response.ContentLength64 = buffer.Length;
-                await response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
-                response.Close();
-            }
-            catch (Exception)
-            {
-                response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                response.Close();
-            }
-        }
-
-        private async Task HandleUploadAsync(HttpListenerRequest request, HttpListenerResponse response)
-        {
-            if (!request.HasEntityBody)
-            {
-                response.StatusCode = (int)HttpStatusCode.BadRequest;
-                response.Close();
-                return;
-            }
-
-            try
-            {
-                var contentType = request.ContentType;
-                var boundary = contentType?.Split("boundary=")?.LastOrDefault();
-
-                if (string.IsNullOrEmpty(boundary))
-                {
-                    response.StatusCode = (int)HttpStatusCode.BadRequest;
-                    response.Close();
-                    return;
-                }
-
-                using (var reader = new BinaryReader(request.InputStream))
-                {
-                    var data = reader.ReadBytes((int)request.ContentLength64);
-                    var boundaryBytes = Encoding.UTF8.GetBytes("--" + boundary);
-                    
-                    var contentDisposition = Encoding.UTF8.GetBytes("Content-Disposition: form-data; name=\"file\"; filename=\"");
-                    var filenameStart = IndexOf(data, contentDisposition);
-                    
-                    if (filenameStart != -1)
-                    {
-                        filenameStart += contentDisposition.Length;
-                        var filenameEnd = Array.IndexOf(data, (byte)'"', filenameStart);
-                        var filename = Encoding.UTF8.GetString(data, filenameStart, filenameEnd - filenameStart);
-                        
-                        var headerEnd = Encoding.UTF8.GetBytes("\r\n\r\n");
-                        var contentStart = IndexOf(data, headerEnd, filenameEnd) + headerEnd.Length;
-                        
-                        var contentEnd = IndexOf(data, boundaryBytes, contentStart) - 2;
-                        
-                        if (contentStart != -1 && contentEnd > contentStart)
-                        {
-                            var fileContent = new byte[contentEnd - contentStart];
-                            Array.Copy(data, contentStart, fileContent, 0, fileContent.Length);
-                            
-                            var filePath = Path.Combine(_baseDirectory, filename);
-                            await File.WriteAllBytesAsync(filePath, fileContent);
-                            
-                            response.StatusCode = (int)HttpStatusCode.SeeOther;
-                            response.RedirectLocation = "/";
-                            response.Close();
-                            return;
-                        }
-                    }
-                }
-
-                response.StatusCode = (int)HttpStatusCode.BadRequest;
-                response.Close();
-            }
-            catch (Exception)
-            {
-                response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                response.Close();
-            }
-        }
-
-        private int IndexOf(byte[] source, byte[] pattern, int offset = 0)
-        {
-            for (int i = offset; i <= source.Length - pattern.Length; i++)
-            {
-                bool match = true;
-                for (int j = 0; j < pattern.Length; j++)
-                {
-                    if (source[i + j] != pattern[j])
-                    {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) return i;
-            }
-            return -1;
         }
     }
 }

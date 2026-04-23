@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业级文件云端管理系统</title>
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --bg-color: #f8fafc;
+            --card-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        body { background-color: var(--bg-color); font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .navbar { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 1rem 0; }
+        .navbar-brand { color: var(--primary-color) !important; font-weight: 800; font-size: 1.5rem; }
+        .main-card { border: none; border-radius: 1rem; box-shadow: var(--card-shadow); background: #fff; }
+        .file-item { transition: all 0.2s; border-radius: 0.5rem; margin-bottom: 0.5rem; border: 1px solid #f1f5f9; }
+        .file-item:hover { background-color: #f8fafc; transform: translateY(-1px); border-color: var(--primary-color); }
+        .file-icon { width: 45px; height: 45px; display: flex; align-items: center; justify-content: center; border-radius: 0.75rem; background: #eff6ff; color: var(--primary-color); font-size: 1.25rem; }
+        .upload-zone { border: 2px dashed #cbd5e1; border-radius: 1rem; padding: 3rem; text-align: center; cursor: pointer; transition: all 0.3s; background: #fff; }
+        .upload-zone:hover, .upload-zone.dragover { border-color: var(--primary-color); background: #f0f9ff; }
+        .btn-primary { background-color: var(--primary-color); border: none; padding: 0.6rem 1.5rem; border-radius: 0.5rem; font-weight: 600; }
+        .search-wrapper { position: relative; }
+        .search-wrapper i { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: #94a3b8; }
+        .search-input { padding-left: 2.75rem; border-radius: 0.75rem; border: 1px solid #e2e8f0; height: 3rem; }
+        .stats-badge { background: #eff6ff; color: var(--primary-color); padding: 0.5rem 1rem; border-radius: 2rem; font-weight: 600; font-size: 0.875rem; }
+        .progress-container { display: none; margin-top: 1.5rem; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-light mb-5 sticky-top">
+    <div class="container">
+        <a class="navbar-brand" href="/">
+            <i class="fas fa-layer-group me-2"></i>Enterprise Cloud
+        </a>
+        <div class="d-flex align-items-center">
+            <span class="stats-badge"><i class="fas fa-server me-2"></i>节点正常</span>
+        </div>
+    </div>
+</nav>
+
+<div class="container">
+    <div class="row g-4">
+        <!-- 文件列表 -->
+        <div class="col-lg-8">
+            <div class="main-card p-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h5 class="mb-0 fw-bold">文件资源库</h5>
+                    <button class="btn btn-light btn-sm" onclick="location.reload()">
+                        <i class="fas fa-arrows-rotate me-1"></i>刷新
+                    </button>
+                </div>
+
+                <div class="search-wrapper mb-4">
+                    <i class="fas fa-search"></i>
+                    <input type="text" id="fileSearch" class="form-control search-input shadow-none" placeholder="搜索文件名、类型..." onkeyup="filterFiles()">
+                </div>
+
+                <div id="fileListContainer">
+                    <!-- {{FILE_LIST_CONTENT}} -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 上传中心 -->
+        <div class="col-lg-4">
+            <div class="main-card p-4">
+                <h5 class="mb-4 fw-bold">上传中心</h5>
+                <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data">
+                    <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                        <i class="fas fa-cloud-arrow-up fa-3x mb-3 text-primary opacity-50"></i>
+                        <p class="mb-1 fw-bold">点击或拖拽文件</p>
+                        <p class="text-muted small">支持多选上传</p>
+                        <input type="file" name="files" id="fileInput" class="d-none" multiple onchange="updateSelection()">
+                    </div>
+
+                    <div id="selectionList" class="mt-3"></div>
+
+                    <div class="progress-container" id="progressContainer">
+                        <div class="d-flex justify-content-between mb-2 small fw-bold">
+                            <span>正在同步到云端...</span>
+                            <span id="percentText">0%</span>
+                        </div>
+                        <div class="progress" style="height: 6px;">
+                            <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="uploadBtn" class="btn btn-primary w-100 mt-4" disabled>
+                        <i class="fas fa-paper-plane me-2"></i>开始上传
+                    </button>
+                </form>
+
+                <div class="mt-4 pt-4 border-top">
+                    <h6 class="text-uppercase text-muted fw-bold small mb-3">存储状态</h6>
+                    <div class="d-flex justify-content-between small mb-2">
+                        <span class="text-muted">当前路径</span>
+                        <span class="text-dark text-truncate ms-2" title="{{STORAGE_PATH}}">{{STORAGE_PATH}}</span>
+                    </div>
+                    <div class="d-flex justify-content-between small">
+                        <span class="text-muted">安全级别</span>
+                        <span class="text-success fw-bold">企业加密级</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<footer class="container py-5 text-center text-muted small">
+    <p>&copy; 2026 Enterprise Cloud Service. All rights reserved.</p>
+</footer>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const selectionList = document.getElementById('selectionList');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const uploadForm = document.getElementById('uploadForm');
+
+    function filterFiles() {
+        const query = document.getElementById('fileSearch').value.toLowerCase();
+        document.querySelectorAll('.file-item').forEach(item => {
+            const name = item.getAttribute('data-name').toLowerCase();
+            item.style.display = name.includes(query) ? 'flex' : 'none';
+        });
+    }
+
+    function updateSelection() {
+        selectionList.innerHTML = '';
+        const files = fileInput.files;
+        if (files.length > 0) {
+            uploadBtn.disabled = false;
+            Array.from(files).forEach(file => {
+                const div = document.createElement('div');
+                div.className = 'd-flex align-items-center p-2 bg-light rounded-3 mb-2 small';
+                div.innerHTML = `<i class="fas fa-file-alt text-primary me-2"></i><span class="text-truncate flex-grow-1">${file.name}</span>`;
+                selectionList.appendChild(div);
+            });
+        } else {
+            uploadBtn.disabled = true;
+        }
+    }
+
+    ['dragover', 'dragenter'].forEach(name => {
+        dropZone.addEventListener(name, (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+    });
+
+    ['dragleave', 'drop'].forEach(name => {
+        dropZone.addEventListener(name, (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+        });
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        fileInput.files = e.dataTransfer.files;
+        updateSelection();
+    });
+
+    uploadForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const formData = new FormData(uploadForm);
+        const xhr = new XMLHttpRequest();
+
+        document.getElementById('progressContainer').style.display = 'block';
+        uploadBtn.disabled = true;
+        uploadBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>传输中...';
+
+        xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+                const percent = Math.round((event.loaded / event.total) * 100);
+                document.getElementById('progressBar').style.width = percent + '%';
+                document.getElementById('percentText').innerText = percent + '%';
+            }
+        };
+
+        xhr.onload = () => {
+            if (xhr.status === 200 || xhr.status === 303) {
+                location.reload();
+            } else {
+                alert('上传失败');
+                location.reload();
+            }
+        };
+
+        xhr.open('POST', '/upload', true);
+        xhr.send(formData);
+    };
+
+    async function deleteFile(fileName) {
+        if (!confirm('确定要删除这个文件吗？此操作不可撤销。')) {
+            return;
+        }
+        try {
+            const response = await fetch(`/delete?name=${fileName}`, { method: 'DELETE' });
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('删除失败');
+            }
+        } catch (error) {
+            alert('删除失败: ' + error.message);
+        }
+    }
+</script>
+</body>
+</html>

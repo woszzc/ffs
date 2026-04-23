@@ -35,6 +35,8 @@ namespace ffs
             PathTextBlock.Text = _storagePath;
             
             _server = new FileServer(9520, _storagePath);
+            _server.OnLog += (msg) => Dispatcher.Invoke(() => AddLog(msg));
+            
             InitializeNotifyIcon();
             
             Task.Run(() => _server.StartAsync());
@@ -42,11 +44,26 @@ namespace ffs
             Closing += MainWindow_Closing;
         }
 
+        private void AddLog(string message)
+        {
+            LogTextBox.AppendText(message + Environment.NewLine);
+            LogTextBox.ScrollToEnd();
+        }
+
+        private void CopyUrl_Click(object sender, RoutedEventArgs e)
+        {
+            System.Windows.Clipboard.SetText(UrlTextBlock.Text);
+            System.Windows.MessageBox.Show("访问地址已复制到剪贴板");
+        }
+
         private void InitializeNotifyIcon()
         {
+            var iconPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
+            var icon = new System.Drawing.Icon(iconPath);
+            
             _notifyIcon = new System.Windows.Forms.NotifyIcon
             {
-                Icon = System.Drawing.SystemIcons.Application,
+                Icon = icon,
                 Visible = true,
                 Text = "企业级文件服务中心"
             };
