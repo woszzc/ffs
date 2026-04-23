@@ -218,12 +218,21 @@
 
     checkLoginStatus();
 
+    let searchTimeout = null;
     function filterFiles() {
-        const query = document.getElementById('fileSearch').value.toLowerCase();
-        document.querySelectorAll('.file-item').forEach(item => {
-            const name = item.getAttribute('data-name').toLowerCase();
-            item.style.display = name.includes(query) ? 'flex' : 'none';
-        });
+        if (searchTimeout) clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => {
+            const query = document.getElementById('fileSearch').value.toLowerCase().trim();
+            const items = document.querySelectorAll('.file-item');
+            if (query === '') {
+                items.forEach(item => item.style.display = 'flex');
+            } else {
+                items.forEach(item => {
+                    const name = item.getAttribute('data-name').toLowerCase();
+                    item.style.display = name.includes(query) ? 'flex' : 'none';
+                });
+            }
+        }, 150);
     }
 
     function updateSelection() {

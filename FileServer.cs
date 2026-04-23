@@ -28,7 +28,7 @@ namespace ffs
             }
 
             _listener = new HttpListener();
-            _listener.Prefixes.Add($"http://localhost:{_port}/");
+            _listener.Prefixes.Add($"http://+:{_port}/");
         }
 
         public async Task StartAsync()
