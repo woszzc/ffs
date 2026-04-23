@@ -30,6 +30,8 @@
         .breadcrumb-nav { background: #f1f5f9; padding: 0.75rem 1rem; border-radius: 0.5rem; margin-bottom: 1rem; }
         .breadcrumb-nav a { color: var(--primary-color); text-decoration: none; }
         .breadcrumb-nav a:hover { text-decoration: underline; }
+        .admin-only { display: none; }
+        .admin-only.show { display: inline-block !important; }
         .delete-btn { display: none; }
         .delete-btn.show { display: inline-block !important; }
     </style>
@@ -60,13 +62,23 @@
             <div class="main-card p-4 h-100">
                 <div class="d-flex justify-content-between align-items-center mb-4">
                     <h5 class="mb-0 fw-bold">文件资源库</h5>
-                    <button class="btn btn-light btn-sm" onclick="location.reload()">
-                        <i class="fas fa-arrows-rotate me-1"></i>刷新
-                    </button>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary btn-sm admin-only" id="newFolderBtn" onclick="createNewFolder()">
+                            <i class="fas fa-plus me-1"></i>新建文件夹
+                        </button>
+                        <button class="btn btn-light btn-sm" onclick="location.reload()">
+                            <i class="fas fa-arrows-rotate me-1"></i>刷新
+                        </button>
+                    </div>
                 </div>
 
-                <div class="breadcrumb-nav" id="breadcrumbNav">
-                    <!-- {{BREADCRUMB_NAV}} -->
+                <div class="d-flex align-items-center mb-3">
+                    <button class="btn btn-outline-secondary btn-sm me-3" id="backBtn" onclick="goBack()" title="返回上一级">
+                        <i class="fas fa-arrow-left"></i>
+                    </button>
+                    <div class="breadcrumb-nav flex-grow-1 mb-0" id="breadcrumbNav">
+                        <!-- {{BREADCRUMB_NAV}} -->
+                    </div>
                 </div>
 
                 <div class="search-wrapper mb-4">
@@ -149,7 +161,13 @@
 
     document.addEventListener('DOMContentLoaded', function() {
         loginModal = new bootstrap.Modal(document.getElementById('loginModal'));
-        document.getElementById('currentPathInput').value = '{{CURRENT_PATH}}';
+        const currentPath = '{{CURRENT_PATH}}';
+        document.getElementById('currentPathInput').value = currentPath;
+        
+        // 如果在根目录，隐藏返回按钮
+        if (!currentPath) {
+            document.getElementById('backBtn').style.display = 'none';
+        }
     });
 
     function showLoginModal() {
@@ -172,6 +190,7 @@
             document.getElementById('loginBtn').classList.add('d-none');
             document.getElementById('logoutBtn').classList.remove('d-none');
             document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.add('show'));
+            document.querySelectorAll('.admin-only').forEach(btn => btn.classList.add('show'));
             sessionStorage.setItem('fileServiceLoggedIn', 'true');
         } else {
             document.getElementById('passwordInput').classList.add('is-invalid');
@@ -184,6 +203,7 @@
         document.getElementById('loginBtn').classList.remove('d-none');
         document.getElementById('logoutBtn').classList.add('d-none');
         document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.remove('show'));
+        document.querySelectorAll('.admin-only').forEach(btn => btn.classList.remove('show'));
     }
 
     function checkLoginStatus() {
@@ -192,6 +212,7 @@
             document.getElementById('loginBtn').classList.add('d-none');
             document.getElementById('logoutBtn').classList.remove('d-none');
             document.querySelectorAll('.delete-btn').forEach(btn => btn.classList.add('show'));
+            document.querySelectorAll('.admin-only').forEach(btn => btn.classList.add('show'));
         }
     }
 
@@ -258,7 +279,7 @@
         };
 
         xhr.onload = () => {
-            if (xhr.status === 200 || xhr.status === 303) {
+            if (xhr.status === 200 || xhr.status === 303 || xhr.status === 302) {
                 location.reload();
             } else {
                 alert('上传失败');
@@ -266,9 +287,41 @@
             }
         };
 
-        xhr.open('POST', '/upload', true);
+        const currentPath = '{{CURRENT_PATH}}';
+        xhr.open('POST', `/upload?path=${encodeURIComponent(currentPath)}`, true);
         xhr.send(formData);
     };
+
+    async function createNewFolder() {
+        const folderName = prompt('请输入新文件夹名称:');
+        if (!folderName) return;
+        
+        try {
+            const currentPath = '{{CURRENT_PATH}}';
+            const response = await fetch(`/create-folder?name=${encodeURIComponent(folderName)}&path=${encodeURIComponent(currentPath)}`, { 
+                method: 'POST' 
+            });
+            if (response.ok) {
+                location.reload();
+            } else if (response.status === 409) {
+                alert('文件夹已存在');
+            } else {
+                alert('创建失败');
+            }
+        } catch (error) {
+            alert('创建失败: ' + error.message);
+        }
+    }
+
+    function goBack() {
+        const currentPath = '{{CURRENT_PATH}}';
+        if (!currentPath) return;
+        
+        const parts = currentPath.split('/');
+        parts.pop();
+        const parentPath = parts.join('/');
+        window.location.href = '/?path=' + encodeURIComponent(parentPath);
+    }
 
     async function deleteFile(fileName) {
         if (!confirm('确定要删除这个文件吗？此操作不可撤销。')) {

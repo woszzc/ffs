@@ -127,6 +127,10 @@ namespace ffs
                 {
                     await HandleUploadAsync(request, response);
                 }
+                else if (request.HttpMethod == "POST" && request.Url?.AbsolutePath == "/create-folder")
+                {
+                    await HandleCreateFolderAsync(request, response);
+                }
                 else if (request.HttpMethod == "DELETE" && request.Url?.AbsolutePath == "/delete")
                 {
                     await HandleDeleteAsync(request, response);
@@ -346,6 +350,41 @@ namespace ffs
             catch (Exception ex)
             {
                 Log($"上传失败: {ex.Message}");
+                response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                response.Close();
+            }
+        }
+
+        private async Task HandleCreateFolderAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var folderName = request.QueryString["name"];
+            var currentPath = GetCurrentPath(request);
+
+            if (string.IsNullOrEmpty(folderName))
+            {
+                response.StatusCode = (int)HttpStatusCode.BadRequest;
+                response.Close();
+                return;
+            }
+
+            var fullPath = Path.Combine(GetFullPath(currentPath), folderName);
+            try
+            {
+                if (!Directory.Exists(fullPath))
+                {
+                    Directory.CreateDirectory(fullPath);
+                    Log($"文件夹已创建: {folderName} (路径: {currentPath})");
+                    response.StatusCode = (int)HttpStatusCode.OK;
+                }
+                else
+                {
+                    response.StatusCode = (int)HttpStatusCode.Conflict;
+                }
+                response.Close();
+            }
+            catch (Exception ex)
+            {
+                Log($"创建文件夹失败: {ex.Message}");
                 response.StatusCode = (int)HttpStatusCode.InternalServerError;
                 response.Close();
             }
